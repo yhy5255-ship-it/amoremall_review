@@ -13,7 +13,7 @@
 
   SLACK_BOT_TOKEN lives only in the server environment (.env.local locally, a
   Vercel project env var once deployed) - the browser never sees it, same
-  reasoning as GEMINI_API_KEY. The channel isn't a secret, so it's a plain
+  reasoning as AX_API_KEY. The channel isn't a secret, so it's a plain
   constant here rather than another env var to manage.
 */
 

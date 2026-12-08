@@ -9,7 +9,7 @@
   multi-turn contents (history + question), same generateContent surface qa.js uses.
 */
 
-const { GoogleGenAI } = require("@google/genai");
+const { hasGenAIKey, createGenAI } = require("./_genai");
 
 const MODEL = process.env.GEMINI_MODEL || "gemini-3.6-flash";
 
@@ -132,8 +132,8 @@ module.exports = async (req, res) => {
     res.status(405).json({ error: "Method not allowed" });
     return;
   }
-  if (!process.env.GEMINI_API_KEY) {
-    res.status(500).json({ error: "GEMINI_API_KEY가 서버에 설정되어 있지 않습니다." });
+  if (!hasGenAIKey()) {
+    res.status(500).json({ error: "AX_API_KEY가 서버에 설정되어 있지 않습니다." });
     return;
   }
 
@@ -144,7 +144,7 @@ module.exports = async (req, res) => {
   }
 
   try {
-    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+    const ai = createGenAI();
     const response = await ai.models.generateContent({
       model: MODEL,
       contents: toContents(payload.history, payload.question, payload.type),

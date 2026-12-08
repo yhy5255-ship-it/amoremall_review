@@ -9,7 +9,7 @@
   api/monthly-trend-comment.js, for the section's overall comment instead).
 */
 
-const { GoogleGenAI } = require("@google/genai");
+const { hasGenAIKey, createGenAI } = require("./_genai");
 
 const MODEL = process.env.GEMINI_MODEL || "gemini-3.6-flash";
 
@@ -79,8 +79,8 @@ module.exports = async (req, res) => {
     res.status(405).json({ error: "Method not allowed" });
     return;
   }
-  if (!process.env.GEMINI_API_KEY) {
-    res.status(500).json({ error: "GEMINI_API_KEY가 서버에 설정되어 있지 않습니다." });
+  if (!hasGenAIKey()) {
+    res.status(500).json({ error: "AX_API_KEY가 서버에 설정되어 있지 않습니다." });
     return;
   }
 
@@ -91,7 +91,7 @@ module.exports = async (req, res) => {
   }
 
   try {
-    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+    const ai = createGenAI();
     const response = await ai.models.generateContent({
       model: MODEL,
       contents: [{ role: "user", parts: [{ text: "위 이상치 날짜들 각각에 대해 원인을 한 문장씩 추정해주세요." }] }],

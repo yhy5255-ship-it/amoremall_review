@@ -5,19 +5,20 @@
   comment from them - one call covering all four BL 목표 sections (매출, 신규가입,
   앱설치, 트래픽) together so the model can see the whole week at once.
 
-  GEMINI_API_KEY lives only in the Vercel project's environment variables
-  (or .env.local for `vercel dev`) - it is never sent to the browser.
+  AX_API_KEY lives only in the Vercel project's environment variables
+  (or .env.local for `vercel dev`) - it is never sent to the browser. Calls go
+  through Wisebirds' internal AX gateway, not Google directly - see api/_genai.js.
 
-  Uses the Gemini Interactions API (@google/genai's `ai.interactions.create`),
-  confirmed against the installed SDK's own type definitions rather than just
-  the docs, since this is a newer surface than the classic `models.generateContent`:
-    - system_instruction: string
-    - input: string
-    - response_format: { type: "text", mime_type: "application/json", schema }
-    - result.status === "completed" / result.output_text (SDK-added convenience field)
+  Uses the classic `ai.models.generateContent` surface (same as every other
+  api/*.js file) - this used to call the newer Gemini Interactions API
+  (`ai.interactions.create`), but the AX gateway only proxies the classic
+  REST surface (confirmed: a generateContent call gets a normal response,
+  while interactions.create gets back a flat "ax-api: not found" 404) - see
+  api/qa.js's own note on why it also avoids interactions.create, for an
+  unrelated reason (no cachedContent support there).
 */
 
-const { GoogleGenAI } = require("@google/genai");
+const { hasGenAIKey, createGenAI } = require("./_genai");
 
 const MODEL = process.env.GEMINI_MODEL || "gemini-3.6-flash";
 
@@ -204,45 +205,47 @@ module.exports = async (req, res) => {
     res.status(405).json({ error: "Method not allowed" });
     return;
   }
-  if (!process.env.GEMINI_API_KEY) {
-    res.status(500).json({ error: "GEMINI_API_KEY가 서버에 설정되어 있지 않습니다." });
+  if (!hasGenAIKey()) {
+    res.status(500).json({ error: "AX_API_KEY가 서버에 설정되어 있지 않습니다." });
     return;
   }
   try {
-    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+    const ai = createGenAI();
     const payload = typeof req.body === "string" ? JSON.parse(req.body) : req.body;
 
-    const interaction = await ai.interactions.create({
+    const response = await ai.models.generateContent({
       model: MODEL,
-      system_instruction: SYSTEM_PROMPT,
-      input: buildUserPrompt(payload),
-      response_format: { type: "text", mime_type: "application/json", schema: RESPONSE_SCHEMA },
+      contents: [{ role: "user", parts: [{ text: buildUserPrompt(payload) }] }],
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: RESPONSE_SCHEMA,
+        systemInstruction: SYSTEM_PROMPT,
+      },
     });
 
-    if (interaction.status !== "completed") {
-      res.status(502).json({ error: `AI 응답이 완료되지 않았습니다 (status: ${interaction.status}).` });
-      return;
-    }
-    if (!interaction.output_text) {
+    if (!response.text) {
       res.status(502).json({ error: "AI 응답에서 텍스트를 찾지 못했습니다." });
       return;
     }
-    const parsed = JSON.parse(interaction.output_text);
+    const parsed = JSON.parse(response.text);
     res.status(200).json(parsed);
   } catch (err) {
     res.status(500).json({ error: extractErrorMessage(err) });
   }
 };
 
-// The SDK's top-level err.message is just a generic wrapper; the useful text
-// (e.g. "API key not valid", quota errors) is nested one level down in err.body.
+// Same shape as the other api/*.js files' extractErrorMessage - the SDK's
+// top-level err.message is a generic wrapper; the useful text is nested in
+// err.body or err.message itself.
 function extractErrorMessage(err) {
-  try {
-    const body = typeof err.body === "string" ? JSON.parse(err.body) : err.body;
-    const nested = Array.isArray(body) ? body[0] : body;
-    if (nested && nested.error && nested.error.message) return nested.error.message;
-  } catch (_) {
-    // fall through to the generic message below
+  for (const raw of [err && err.body, err && err.message]) {
+    try {
+      const body = typeof raw === "string" ? JSON.parse(raw) : raw;
+      const nested = Array.isArray(body) ? body[0] : body;
+      if (nested && nested.error && nested.error.message) return nested.error.message;
+    } catch (_) {
+      // not JSON - try the next candidate
+    }
   }
   return String((err && err.message) || err);
 }
